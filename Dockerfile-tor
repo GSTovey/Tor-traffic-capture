@@ -1,0 +1,91 @@
+# 使用精简版 Debian Bookworm 作为基础镜像
+FROM debian:bookworm-slim
+
+# ------------------------------------------------------------------------------
+# 设置 APT 源，安装初始工具
+# ------------------------------------------------------------------------------
+RUN rm -f /etc/apt/sources.list && rm -rf /etc/apt/sources.list.d/* && \
+    echo "deb http://deb.debian.org/debian bookworm main contrib non-free non-free-firmware" > /etc/apt/sources.list && \
+    echo "deb http://security.debian.org/debian-security bookworm-security main contrib non-free non-free-firmware" >> /etc/apt/sources.list && \
+    echo "deb http://deb.debian.org/debian bookworm-updates main contrib non-free non-free-firmware" >> /etc/apt/sources.list && \
+    apt-get update && apt-get install -y --no-install-recommends ca-certificates curl wget && \
+    sed -i 's|http://deb.debian.org|https://deb.debian.org|g' /etc/apt/sources.list && \
+    sed -i 's|http://security.debian.org|https://security.debian.org|g' /etc/apt/sources.list
+
+# ------------------------------------------------------------------------------
+# 安装主功能依赖（浏览器、网络工具、Python、Tor 等）
+# ------------------------------------------------------------------------------
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    firefox-esr \
+    tor obfs4proxy iproute2 procps net-tools xvfb \
+    chromium chromium-driver \
+    python3 python3-venv python3-pip \
+    git build-essential libpcap-dev \
+    && rm -rf /var/lib/apt/lists/*
+
+# ------------------------------------------------------------------------------
+# 安装标准tcpdump工具
+# ------------------------------------------------------------------------------
+RUN apt-get update && apt-get install -y --no-install-recommends tcpdump
+
+# ------------------------------------------------------------------------------
+# 安装 geckodriver（Firefox WebDriver）
+# ------------------------------------------------------------------------------
+COPY geckodriver /usr/local/bin/
+RUN chmod +x /usr/local/bin/geckodriver
+
+# ------------------------------------------------------------------------------
+# 安装 Python 包及虚拟环境
+# ------------------------------------------------------------------------------
+RUN python3 -m venv /opt/venv && \
+    . /opt/venv/bin/activate
+# ------------------------------------------------------------------------------
+# zcx changed
+# ------------------------------------------------------------------------------
+ENV PATH="/opt/venv/bin:$PATH"
+RUN pip install --no-cache-dir -i https://pypi.tuna.tsinghua.edu.cn/simple \
+    selenium requests tbselenium xvfbwrapper
+
+# ------------------------------------------------------------------------------
+# 安装 Tor Browser Bundle
+# ------------------------------------------------------------------------------
+RUN mkdir -p /opt
+COPY tor-browser /opt/tor-browser_en-US
+RUN chmod -R 755 /opt/tor-browser_en-US && chown -R root:root /opt/tor-browser_en-US
+
+# ------------------------------------------------------------------------------
+# 配置启动脚本与 Tor 配置文件
+# ------------------------------------------------------------------------------
+RUN mkdir -p /etc/tor /var/log/tor
+COPY torrc /etc/tor/torrc
+COPY start_capture.sh /etc/tor/
+RUN chmod +x /etc/tor/start_capture.sh
+
+# 创建 tor 用户并设置日志权限
+RUN useradd --system --no-create-home tor && \
+    mkdir -p /var/log/tor && \
+    chmod -R 755 /var/log/tor && \
+    chown -R tor:root /var/log/tor
+
+# ------------------------------------------------------------------------------
+# 设置环境变量
+# ------------------------------------------------------------------------------
+ENV PATH="/opt/venv/bin:${PATH}"
+ENV DISPLAY=:99
+ENV MOZ_HEADLESS=1
+ENV CHROME_PATH=/usr/bin/chromium
+ENV CHROMEDRIVER_PATH=/usr/bin/chromedriver
+ENV TBB_PATH=/opt/tor-browser_en-US
+
+# 符号链接，兼容 selenium 默认路径
+RUN ln -sf /usr/bin/chromium /usr/bin/google-chrome && \
+    ln -sf /usr/bin/chromedriver /usr/local/bin/chromedriver
+
+# 检查 Tor Browser 路径
+RUN ls -la /opt/tor-browser_en-US && ls -la /opt/tor-browser_en-US/Browser
+
+# ------------------------------------------------------------------------------
+# 暴露必要端口并设置默认启动脚本
+# ------------------------------------------------------------------------------
+EXPOSE 9050/tcp 9051/tcp 8853/udp
+CMD ["/bin/sh", "/etc/tor/start_capture.sh"]

@@ -1,0 +1,48 @@
+services:
+  tor_producer:
+    image: zzz/tor_producer:latest
+    build:
+      context: .
+      dockerfile: Dockerfile-tor
+    container_name: tor_producer
+    privileged: true
+
+    volumes:
+      - ./torrc:/etc/tor/torrc
+      - ./clearnet.conf:/etc/tor/clearnet.conf:ro
+      - ./darknet.conf:/etc/tor/darknet.conf:ro
+      - ./selenium_browser.py:/etc/tor/selenium_browser.py
+      - ./pcap:/data
+      - ./logs:/data/logs
+      - /etc/timezone:/etc/timezone:ro
+      - /etc/localtime:/etc/localtime:ro
+      - /sys/fs/cgroup:/sys/fs/cgroup:ro
+
+    ports:
+      - "127.0.0.1:8853:53/udp"
+      - "127.0.0.1:9150:9050/tcp"
+
+    cap_add:
+      - NET_RAW
+      - NET_ADMIN
+      - SYS_PTRACE
+
+    security_opt:
+      - seccomp:unconfined
+
+    networks:
+      - tor_net
+
+    entrypoint: >
+      sh -c "
+        ip link set eth0 up && \
+        ip addr show eth0 && \
+        apt-get update && \
+        apt-get install -y ethtool && \
+        ethtool -K eth0 gro off gso off tso off && \
+        exec /bin/bash /etc/tor/start_capture.sh
+      "
+
+networks:
+  tor_net:
+    driver: bridge
